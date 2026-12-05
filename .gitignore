@@ -1,0 +1,23 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js build output
+/.next/
+/out/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Storage backups & temp files
+/data/*.bak
+/data/*.tmp
+
+# macOS & IDE
+.DS_Store
+*псевдонім
+*.tsbuildinfo
+next-env.d.ts

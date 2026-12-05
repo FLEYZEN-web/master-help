@@ -1,0 +1,324 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #f8f7f4;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1efe9;
+  --ink-primary: #171a1f;
+  --ink-secondary: #525965;
+  --ink-muted: #666d7a;
+  --border-hairline: #e4e1d9;
+  --accent: #c24614;
+  --accent-hover: #a63a0f;
+  --accent-soft: #fdf1eb;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: rgba(194, 70, 20, 0.14);
+}
+
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--ink-primary);
+  font-family: var(--font-inter), "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-manrope), "Manrope", system-ui, -apple-system, sans-serif;
+}
+
+h1,
+h2 {
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+section[id] {
+  scroll-margin-top: 5rem;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* =========================================================
+   Motion System — Unified easing, GPU-composited properties
+   ========================================================= */
+
+@keyframes heroFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dropdownEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rowReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes phoneRing {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-14deg);
+  }
+  45% {
+    transform: rotate(12deg);
+  }
+  70% {
+    transform: rotate(-7deg);
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Choreographed hero load entrance */
+.animate-hero-enter {
+  animation: heroFadeUp 0.52s var(--ease-out-expo) both;
+}
+
+.animate-hero-stagger-1 {
+  animation: heroFadeUp 0.48s var(--ease-out-expo) 0.04s both;
+}
+
+.animate-hero-stagger-2 {
+  animation: heroFadeUp 0.52s var(--ease-out-expo) 0.1s both;
+}
+
+.animate-hero-stagger-3 {
+  animation: heroFadeUp 0.52s var(--ease-out-expo) 0.16s both;
+}
+
+.animate-hero-stagger-4 {
+  animation: heroFadeUp 0.52s var(--ease-out-expo) 0.22s both;
+}
+
+.animate-hero-enter-delay {
+  animation: heroFadeUp 0.62s var(--ease-out-expo) 0.14s both;
+}
+
+.animate-dropdown-enter {
+  transform-origin: top left;
+  animation: dropdownEnter 0.2s var(--ease-out-expo) both;
+}
+
+.animate-drawer-enter {
+  animation: dropdownEnter 0.22s var(--ease-out-expo) both;
+}
+
+.animate-modal-backdrop {
+  animation: modalBackdropIn 0.2s ease-out both;
+}
+
+.animate-modal-panel {
+  animation: modalPanelIn 0.28s var(--ease-out-expo) both;
+}
+
+.animate-row-reveal {
+  animation: rowReveal 0.34s var(--ease-out-expo) both;
+}
+
+.animate-check-pop {
+  animation: checkPop 0.36s var(--ease-out-expo) both;
+}
+
+/* Drawing underline for navigation links and card actions */
+.link-underline {
+  position: relative;
+}
+
+.link-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 1.5px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.24s var(--ease-out-expo);
+}
+
+.link-underline:hover::after,
+.group:hover .link-underline::after,
+.link-underline:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* Signature phone number hover animation (draw underline + subtle lift + icon ring) */
+.phone-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition: color 0.18s ease, transform 0.22s var(--ease-out-expo);
+}
+
+.phone-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 1.5px;
+  background-color: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.26s var(--ease-out-expo);
+}
+
+.phone-link:hover {
+  transform: translateY(-1px);
+}
+
+.phone-link:hover::after,
+.phone-link:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.phone-link:hover .phone-icon {
+  animation: phoneRing 0.45s var(--ease-out-expo);
+}
+
+/* Tactile button step on hover and press on click */
+.btn-tactile {
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s var(--ease-out-expo),
+    box-shadow 0.2s var(--ease-out-expo);
+}
+
+.btn-tactile:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-hero-enter,
+  .animate-hero-stagger-1,
+  .animate-hero-stagger-2,
+  .animate-hero-stagger-3,
+  .animate-hero-stagger-4,
+  .animate-hero-enter-delay,
+  .animate-dropdown-enter,
+  .animate-drawer-enter,
+  .animate-modal-backdrop,
+  .animate-modal-panel,
+  .animate-row-reveal,
+  .animate-check-pop {
+    animation: none;
+  }
+
+  .phone-link:hover .phone-icon {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

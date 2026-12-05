@@ -1,0 +1,33 @@
+{
+  "brandName": "Мастер Хелп",
+  "domain": "minsk.master-help.by",
+  "tagline": "Бытовые услуги в Минске",
+  "phonePrimary": "+375 29 934-39-92",
+  "phonePrimaryRaw": "+375299343992",
+  "phoneSecondary": "+375 25 600-94-12",
+  "phoneSecondaryRaw": "+375256009412",
+  "email": "olegmanko0805@gmail.com",
+  "consumerEmail": "masterhelp222@gmail.com",
+  "workHours": "Пн–Вс: 09:00–21:00 (без выходных)",
+  "region": "г. Минск и Минский район",
+  "urgentArrivalMinutes": "30–40 мин",
+  "minPriceByn": 10,
+  "telegramBotToken": "",
+  "telegramChatId": "",
+  "telegramContactUrl": "https://t.me/+375299343992",
+  "viberContactUrl": "viber://chat?number=%2B375299343992",
+  "eripServiceCode": "4440631",
+  "eripAccountNumber": "25847-1-1",
+  "legalEntity": {
+    "name": "ООО «Услуга Плюс»",
+    "unp": "391846576",
+    "registration": "Зарегистрировано Администрацией Октябрьского района г. Витебска 20.10.2023",
+    "address": "210015, г. Витебск, пер. Авиационный, д. 2",
+    "iban": "BY16 BPSB 3012 3375 4601 9933 0000",
+    "bank": "ОАО «Сбер Банк», г. Витебск, ул. Ленина 26",
+    "bic": "BPSBBY2X",
+    "regulatorPhone": "8-0212-43-68-22",
+    "hiringPhone": "+375 25 600-94-12",
+    "hiringHours": "в будни с 14:00 до 18:00"
+  }
+}
