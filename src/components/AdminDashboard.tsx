@@ -903,7 +903,7 @@ export function AdminDashboard({
                 onChange={(e) =>
                   setSettings({ ...settings, telegramContactUrl: e.target.value })
                 }
-                placeholder="https://t.me/+375299343992"
+                placeholder="https://t.me/+375290000000"
                 className="w-full rounded-lg border border-[#D8D4CA] px-3 py-2 text-sm"
               />
             </div>
@@ -919,7 +919,7 @@ export function AdminDashboard({
                 onChange={(e) =>
                   setSettings({ ...settings, viberContactUrl: e.target.value })
                 }
-                placeholder="viber://chat?number=%2B375299343992"
+                placeholder="viber://chat?number=%2B375290000000"
                 className="w-full rounded-lg border border-[#D8D4CA] px-3 py-2 text-sm"
               />
             </div>
