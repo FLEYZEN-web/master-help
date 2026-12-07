@@ -1,12 +1,20 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { getLeads, getSettings, mutateLeads } from "@/lib/storage";
-import type { LeadRecord, LeadStatus } from "@/types";
+import {
+  deleteLeadPhoto,
+  getLeads,
+  getSettings,
+  mutateLeads,
+  readLeadPhoto,
+  saveLeadPhoto,
+} from "@/lib/storage";
+import { isValidLeadStatus } from "@/lib/validation";
+import type { LeadRecord } from "@/types";
 
-// Simple sliding-window rate limiter per IP (5 requests per 10 minutes)
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_REQUESTS = 5;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_TELEGRAM_CAPTION_LEN = 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const ipHits = new Map<string, number[]>();
 
@@ -35,19 +43,48 @@ function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function buildLeadMessageHtml(lead: LeadRecord): string {
-  return [
-    "<b>Новая заявка — Мастер Хелп (Минск)</b>",
-    "",
-    `<b>Телефон:</b> ${escapeHtml(lead.phone)}`,
-    lead.name ? `<b>Имя:</b> ${escapeHtml(lead.name)}` : null,
-    lead.service ? `<b>Услуга / смета:</b>\n${escapeHtml(lead.service)}` : null,
-    lead.district ? `<b>Район:</b> ${escapeHtml(lead.district)}` : null,
-    lead.message ? `<b>Комментарий:</b> ${escapeHtml(lead.message)}` : null,
-    `<b>Страница:</b> ${escapeHtml(lead.sourcePage)}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+function truncatePlain(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, Math.max(0, maxLen - 1))}…`;
+}
+
+/**
+ * Builds valid HTML for Telegram sendMessage or sendPhoto caption.
+ * Always truncates plain-text fields BEFORE HTML escaping/wrapping so tags and entities
+ * are never split mid-token (avoiding Telegram 400 Bad Request).
+ */
+function buildLeadMessageHtml(lead: LeadRecord, forCaption: boolean): string {
+  const maxService = forCaption ? 360 : 800;
+  const maxMessage = forCaption ? 260 : 600;
+
+  const build = (srvLimit: number, msgLimit: number) =>
+    [
+      "<b>Новая заявка — Мастер Хелп (Минск)</b>",
+      "",
+      `<b>Телефон:</b> ${escapeHtml(truncatePlain(lead.phone, 40))}`,
+      lead.name ? `<b>Имя:</b> ${escapeHtml(truncatePlain(lead.name, 80))}` : null,
+      lead.service
+        ? `<b>Услуга / смета:</b>\n${escapeHtml(truncatePlain(lead.service, srvLimit))}`
+        : null,
+      lead.district
+        ? `<b>Район:</b> ${escapeHtml(truncatePlain(lead.district, 60))}`
+        : null,
+      lead.message
+        ? `<b>Комментарий:</b> ${escapeHtml(truncatePlain(lead.message, msgLimit))}`
+        : null,
+      `<b>Страница:</b> ${escapeHtml(truncatePlain(lead.sourcePage, 80))}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+  let html = build(maxService, maxMessage);
+  if (forCaption && html.length > MAX_TELEGRAM_CAPTION_LEN) {
+    html = build(180, 120);
+  }
+  if (forCaption && html.length > MAX_TELEGRAM_CAPTION_LEN) {
+    html = build(80, 60);
+  }
+  return html;
 }
 
 async function sendTelegramNotification(
@@ -63,7 +100,7 @@ async function sendTelegramNotification(
     };
   }
 
-  const text = buildLeadMessageHtml(lead);
+  const text = buildLeadMessageHtml(lead, Boolean(photo));
   let lastError = "Неизвестная ошибка Telegram API";
 
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -73,7 +110,7 @@ async function sendTelegramNotification(
       if (photo) {
         const form = new FormData();
         form.append("chat_id", chatId);
-        form.append("caption", text.slice(0, 1020));
+        form.append("caption", text);
         form.append("parse_mode", "HTML");
         form.append("photo", photo.blob, photo.filename);
 
@@ -152,7 +189,9 @@ export async function POST(request: Request) {
     let message = "";
     let sourcePage = "/";
     let website = "";
-    let photoPayload: { blob: Blob; filename: string } | undefined;
+    let photoBuffer: ArrayBuffer | undefined;
+    let photoMime = "";
+    let photoOrigName = "photo.jpg";
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await request.formData();
@@ -178,11 +217,9 @@ export async function POST(request: Request) {
             { status: 400 }
           );
         }
-        const arrayBuf = await file.arrayBuffer();
-        photoPayload = {
-          blob: new Blob([arrayBuf], { type: file.type }),
-          filename: file.name || "photo.jpg",
-        };
+        photoBuffer = await file.arrayBuffer();
+        photoMime = file.type;
+        photoOrigName = file.name || "photo.jpg";
       }
     } else {
       const body = (await request.json()) as {
@@ -203,7 +240,6 @@ export async function POST(request: Request) {
       website = body.website || "";
     }
 
-    // Silently discard automated bot submissions that fill the hidden honeypot field
     if (website.trim().length > 0) {
       return NextResponse.json({ ok: true, leadId: "filtered", telegramSent: false });
     }
@@ -216,12 +252,24 @@ export async function POST(request: Request) {
       );
     }
 
+    const leadId = `lead-${Date.now()}`;
+    let photoFilename: string | undefined;
+    let photoPayload: { blob: Blob; filename: string } | undefined;
+
+    if (photoBuffer && photoMime) {
+      photoFilename = await saveLeadPhoto(leadId, photoMime, photoBuffer);
+      photoPayload = {
+        blob: new Blob([photoBuffer], { type: photoMime }),
+        filename: photoOrigName,
+      };
+    }
+
     const settings = await getSettings();
     const botToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || "";
     const chatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID || "";
 
     const newLead: LeadRecord = {
-      id: `lead-${Date.now()}`,
+      id: leadId,
       name: name.trim().slice(0, 100),
       phone: cleanPhone.slice(0, 40),
       service: service.trim().slice(0, 800) || undefined,
@@ -232,6 +280,7 @@ export async function POST(request: Request) {
       status: "new",
       telegramSent: false,
       hasPhoto: Boolean(photoPayload),
+      photoFilename,
     };
 
     const tgResult = await sendTelegramNotification(
@@ -270,18 +319,19 @@ export async function PATCH(request: Request) {
 
   try {
     const body = (await request.json()) as {
-      id?: string;
-      status?: LeadStatus;
-      action?: "retry_telegram";
+      id?: unknown;
+      status?: unknown;
+      action?: unknown;
     };
 
-    if (!body.id) {
+    if (typeof body.id !== "string" || !body.id.trim()) {
       return NextResponse.json({ error: "Не указан ID заявки" }, { status: 400 });
     }
+    const leadId = body.id.trim();
 
     if (body.action === "retry_telegram") {
       const leads = await getLeads();
-      const target = leads.find((l) => l.id === body.id);
+      const target = leads.find((l) => l.id === leadId);
       if (!target) {
         return NextResponse.json({ error: "Заявка не найдена" }, { status: 404 });
       }
@@ -289,11 +339,20 @@ export async function PATCH(request: Request) {
       const settings = await getSettings();
       const botToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || "";
       const chatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID || "";
-      const tgResult = await sendTelegramNotification(target, botToken, chatId);
+      const savedPhoto = target.photoFilename
+        ? await readLeadPhoto(target.photoFilename)
+        : undefined;
+
+      const tgResult = await sendTelegramNotification(
+        target,
+        botToken,
+        chatId,
+        savedPhoto
+      );
 
       const updated = await mutateLeads((current) =>
         current.map((lead) =>
-          lead.id === body.id
+          lead.id === leadId
             ? {
                 ...lead,
                 telegramSent: tgResult.ok,
@@ -310,13 +369,17 @@ export async function PATCH(request: Request) {
       });
     }
 
-    if (!body.status) {
-      return NextResponse.json({ error: "Некорректные параметры" }, { status: 400 });
+    if (!isValidLeadStatus(body.status)) {
+      return NextResponse.json(
+        { error: "Недопустимый статус заявки" },
+        { status: 400 }
+      );
     }
 
+    const nextStatus = body.status;
     const updated = await mutateLeads((current) =>
       current.map((lead) =>
-        lead.id === body.id ? { ...lead, status: body.status! } : lead
+        lead.id === leadId ? { ...lead, status: nextStatus } : lead
       )
     );
     return NextResponse.json({ leads: updated });
@@ -335,6 +398,12 @@ export async function DELETE(request: Request) {
     const id = searchParams.get("id");
     if (!id) {
       return NextResponse.json({ error: "Не указан ID заявки" }, { status: 400 });
+    }
+
+    const existing = await getLeads();
+    const target = existing.find((l) => l.id === id);
+    if (target?.photoFilename) {
+      await deleteLeadPhoto(target.photoFilename);
     }
 
     const updated = await mutateLeads((current) =>

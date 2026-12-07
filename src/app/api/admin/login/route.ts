@@ -7,6 +7,35 @@ import {
   verifyAdminCredentials,
 } from "@/lib/auth";
 
+// Brute-force protection: max 5 failed login attempts per 15 minutes per IP
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+const failedAttemptsByIp = new Map<string, number[]>();
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim();
+  return request.headers.get("x-real-ip") || "local";
+}
+
+function isLoginRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const recent = (failedAttemptsByIp.get(ip) || []).filter(
+    (t) => now - t < LOGIN_WINDOW_MS
+  );
+  failedAttemptsByIp.set(ip, recent);
+  return recent.length >= MAX_FAILED_ATTEMPTS;
+}
+
+function recordFailedAttempt(ip: string): void {
+  const now = Date.now();
+  const recent = (failedAttemptsByIp.get(ip) || []).filter(
+    (t) => now - t < LOGIN_WINDOW_MS
+  );
+  recent.push(now);
+  failedAttemptsByIp.set(ip, recent);
+}
+
 export async function GET() {
   const configured = isAdminConfigured();
   const authenticated = configured ? await isAdminAuthenticated() : false;
@@ -24,18 +53,31 @@ export async function POST(request: Request) {
     );
   }
 
+  const ip = getClientIp(request);
+  if (isLoginRateLimited(ip)) {
+    return NextResponse.json(
+      {
+        error:
+          "Слишком много неудачных попыток входа. Попробуйте снова через 15 минут.",
+      },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = (await request.json()) as { username?: string; password?: string };
-    const username = (body.username || "").trim();
-    const password = body.password || "";
+    const username = typeof body.username === "string" ? body.username.trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!verifyAdminCredentials(username, password)) {
+      recordFailedAttempt(ip);
       return NextResponse.json(
         { error: "Неверный логин или пароль" },
         { status: 401 }
       );
     }
 
+    failedAttemptsByIp.delete(ip);
     const token = createSessionToken(username);
     const response = NextResponse.json({ ok: true });
     response.cookies.set(SESSION_COOKIE_NAME, token, {

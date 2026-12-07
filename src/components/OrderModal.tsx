@@ -125,12 +125,12 @@ export function OrderModal({
         formData.append("sourcePage", sourcePage);
         formData.append("photo", photoFile);
 
-        res = await fetch("/api/leads", {
+        res = await fetch("/api/leads/", {
           method: "POST",
           body: formData,
         });
       } else {
-        res = await fetch("/api/leads", {
+        res = await fetch("/api/leads/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

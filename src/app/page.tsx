@@ -142,7 +142,7 @@ export default async function HomePage() {
               </p>
             </div>
             <Link
-              href="/#prices"
+              href="/#prices-all"
               className="inline-flex items-center gap-1.5 self-start rounded-md text-sm font-medium text-[#C24614] transition-colors duration-150 hover:text-[#A63A0F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C24614] sm:self-auto"
             >
               Все {activeCount}&nbsp;услуг

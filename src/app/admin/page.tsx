@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { isAdminAuthenticated, isAdminConfigured } from "@/lib/auth";
-import { getLeads, getServices, getSettings } from "@/lib/storage";
+import { getLeads, getServices, getSettings, isServerlessStorage } from "@/lib/storage";
 import { AdminDashboard } from "@/components/AdminDashboard";
 
 export const dynamic = "force-dynamic";
@@ -13,12 +13,14 @@ export const metadata: Metadata = {
 export default async function AdminPage() {
   const configured = isAdminConfigured();
   const authenticated = configured ? await isAdminAuthenticated() : false;
+  const serverless = isServerlessStorage();
 
   if (!authenticated) {
     return (
       <AdminDashboard
         initialAuthenticated={false}
         adminConfigured={configured}
+        isServerless={serverless}
         initialServices={[]}
         initialLeads={[]}
         initialSettings={null}
@@ -36,6 +38,7 @@ export default async function AdminPage() {
     <AdminDashboard
       initialAuthenticated
       adminConfigured={configured}
+      isServerless={serverless}
       initialServices={services}
       initialLeads={leads}
       initialSettings={settings}

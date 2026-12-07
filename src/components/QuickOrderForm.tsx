@@ -37,7 +37,7 @@ export function QuickOrderForm({
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/leads", {
+      const res = await fetch("/api/leads/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -69,21 +69,34 @@ export function QuickOrderForm({
       <div
         role="status"
         aria-live="polite"
-        className={`animate-row-reveal flex items-center gap-3 rounded-xl border p-4 ${
+        className={`animate-row-reveal flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
           dark
             ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
             : "border-emerald-200 bg-emerald-50 text-emerald-900"
         }`}
       >
-        <CheckCircle2
-          className="animate-check-pop h-5 w-5 shrink-0 text-emerald-600"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-        <div className="text-sm">
-          <p className="font-medium">Заявка отправлена</p>
-          <p className="opacity-85">Мастер перезвонит вам в течение 10–15 минут.</p>
+        <div className="flex items-center gap-3">
+          <CheckCircle2
+            className="animate-check-pop h-5 w-5 shrink-0 text-emerald-600"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <div className="text-sm">
+            <p className="font-medium">Заявка отправлена</p>
+            <p className="opacity-85">Мастер перезвонит вам в течение 10–15 минут.</p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setSuccess(false)}
+          className={`self-start rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors sm:self-auto ${
+            dark
+              ? "border-white/20 text-white hover:bg-white/10"
+              : "border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100/60"
+          }`}
+        >
+          Отправить ещё
+        </button>
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { getServices, mutateServices, saveServices } from "@/lib/storage";
+import { validateServiceItem } from "@/lib/validation";
 import type { ServiceItem } from "@/types";
 
 export async function GET() {
@@ -18,27 +19,22 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = (await request.json()) as Partial<ServiceItem>;
-    if (!body.name || !body.category) {
-      return NextResponse.json(
-        { error: "Укажите название и категорию услуги" },
-        { status: 400 }
-      );
+    const body = await request.json();
+    const checked = validateServiceItem(body, false);
+    if (!checked.ok) {
+      return NextResponse.json({ error: checked.error }, { status: 400 });
     }
 
     const newItem: ServiceItem = {
       id: `srv-${Date.now()}`,
-      category: body.category,
-      name: body.name.trim(),
-      priceFrom:
-        body.priceFrom === null || body.priceFrom === undefined
-          ? null
-          : Number(body.priceFrom),
-      priceLabel: body.priceLabel?.trim() || undefined,
-      unit: body.unit?.trim() || undefined,
-      description: body.description?.trim() || "",
-      isPopular: Boolean(body.isPopular),
-      isActive: body.isActive !== false,
+      category: checked.value.category!,
+      name: checked.value.name!,
+      priceFrom: checked.value.priceFrom ?? null,
+      priceLabel: checked.value.priceLabel,
+      unit: checked.value.unit,
+      description: checked.value.description || "",
+      isPopular: Boolean(checked.value.isPopular),
+      isActive: checked.value.isActive !== false,
     };
 
     const updated = await mutateServices((current) => [newItem, ...current]);
@@ -54,20 +50,42 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const body = (await request.json()) as { services?: ServiceItem[]; service?: ServiceItem };
+    const body = (await request.json()) as { services?: unknown; service?: unknown };
 
     if (Array.isArray(body.services)) {
-      await saveServices(body.services);
-      return NextResponse.json({ services: body.services });
+      const validated: ServiceItem[] = [];
+      for (const raw of body.services) {
+        const checked = validateServiceItem(raw, true);
+        if (!checked.ok) {
+          return NextResponse.json({ error: checked.error }, { status: 400 });
+        }
+        validated.push({
+          id: checked.value.id!,
+          category: checked.value.category!,
+          name: checked.value.name!,
+          priceFrom: checked.value.priceFrom ?? null,
+          priceLabel: checked.value.priceLabel,
+          unit: checked.value.unit,
+          description: checked.value.description || "",
+          isPopular: Boolean(checked.value.isPopular),
+          isActive: checked.value.isActive !== false,
+        });
+      }
+      await saveServices(validated);
+      return NextResponse.json({ services: validated });
     }
 
-    if (body.service && body.service.id) {
+    if (body.service) {
+      const checked = validateServiceItem(body.service, true);
+      if (!checked.ok) {
+        return NextResponse.json({ error: checked.error }, { status: 400 });
+      }
       let found = false;
       const updated = await mutateServices((current) =>
         current.map((s) => {
-          if (s.id === body.service!.id) {
+          if (s.id === checked.value.id) {
             found = true;
-            return { ...s, ...body.service };
+            return { ...s, ...checked.value };
           }
           return s;
         })
@@ -75,7 +93,7 @@ export async function PUT(request: Request) {
       if (!found) {
         return NextResponse.json({ error: "Услуга не найдена" }, { status: 404 });
       }
-      return NextResponse.json({ service: body.service, services: updated });
+      return NextResponse.json({ service: checked.value, services: updated });
     }
 
     return NextResponse.json({ error: "Некорректный формат данных" }, { status: 400 });

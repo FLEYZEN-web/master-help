@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -28,6 +28,7 @@ import { CATEGORY_LABELS } from "@/lib/seo-pages";
 interface AdminDashboardProps {
   initialAuthenticated: boolean;
   adminConfigured: boolean;
+  isServerless: boolean;
   initialServices: ServiceItem[];
   initialLeads: LeadRecord[];
   initialSettings: SiteSettings | null;
@@ -51,6 +52,7 @@ const dateFormatter = new Intl.DateTimeFormat("ru-RU", {
 export function AdminDashboard({
   initialAuthenticated,
   adminConfigured,
+  isServerless,
   initialServices,
   initialLeads,
   initialSettings,
@@ -75,35 +77,67 @@ export function AdminDashboard({
     message: string;
   } | null>(null);
   const [retryingLeadId, setRetryingLeadId] = useState<string | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [newName, setNewName] = useState("");
   const [newCategory, setNewCategory] = useState<ServiceCategoryId>("plumbing");
   const [newPrice, setNewPrice] = useState("30");
   const [newDesc, setNewDesc] = useState("");
 
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+  function showToast(message: string, type: "success" | "error" = "success") {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToast({ type, message });
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+  }
+
+  async function handleApiError(res: Response, fallback: string) {
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      setAuthenticated(false);
+      setLoginError("Сессия истекла — войдите снова");
+      return;
+    }
+    showToast(data?.error || fallback, "error");
   }
 
   async function loadAllData() {
-    const [srvRes, leadsRes, setRes] = await Promise.all([
-      fetch("/api/services"),
-      fetch("/api/leads"),
-      fetch("/api/settings"),
-    ]);
-    if (srvRes.ok) {
-      const d = await srvRes.json();
-      setServices(d.services || []);
-    }
-    if (leadsRes.ok) {
-      const d = await leadsRes.json();
-      setLeads(d.leads || []);
-    }
-    if (setRes.ok) {
-      const d = await setRes.json();
-      setSettings(d.settings || null);
+    try {
+      const [srvRes, leadsRes, setRes] = await Promise.all([
+        fetch("/api/services/"),
+        fetch("/api/leads/"),
+        fetch("/api/settings/"),
+      ]);
+      if (srvRes.status === 401 || leadsRes.status === 401 || setRes.status === 401) {
+        setAuthenticated(false);
+        setLoginError("Сессия истекла — войдите снова");
+        return;
+      }
+      if (srvRes.ok) {
+        const d = await srvRes.json();
+        setServices(d.services || []);
+      } else {
+        await handleApiError(srvRes, "Не удалось загрузить прайс-лист");
+      }
+      if (leadsRes.ok) {
+        const d = await leadsRes.json();
+        setLeads(d.leads || []);
+      } else {
+        await handleApiError(leadsRes, "Не удалось загрузить заявки");
+      }
+      if (setRes.ok) {
+        const d = await setRes.json();
+        setSettings(d.settings || null);
+      } else {
+        await handleApiError(setRes, "Не удалось загрузить настройки");
+      }
+    } catch {
+      showToast("Сетевая ошибка при загрузке данных", "error");
     }
   }
 
@@ -112,13 +146,13 @@ export function AdminDashboard({
     setLoginError("");
     setLoggingIn(true);
     try {
-      const res = await fetch("/api/admin/login", {
+      const res = await fetch("/api/admin/login/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
       if (!res.ok) {
-        const d = await res.json();
+        const d = await res.json().catch(() => ({}));
         setLoginError(d.error || "Неверный логин или пароль");
       } else {
         setAuthenticated(true);
@@ -132,7 +166,7 @@ export function AdminDashboard({
   }
 
   async function handleLogout() {
-    await fetch("/api/admin/login", { method: "DELETE" });
+    await fetch("/api/admin/login/", { method: "DELETE" }).catch(() => {});
     setAuthenticated(false);
     setPassword("");
   }
@@ -143,7 +177,7 @@ export function AdminDashboard({
     setSaving(true);
     try {
       const parsedPrice = newPrice.trim() === "" ? null : Number(newPrice);
-      const res = await fetch("/api/services", {
+      const res = await fetch("/api/services/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -160,7 +194,11 @@ export function AdminDashboard({
         setNewName("");
         setNewDesc("");
         showToast("Услуга добавлена в прайс");
+      } else {
+        await handleApiError(res, "Не удалось добавить услугу");
       }
+    } catch {
+      showToast("Сетевая ошибка при добавлении услуги", "error");
     } finally {
       setSaving(false);
     }
@@ -175,14 +213,22 @@ export function AdminDashboard({
   async function handleSaveAllServices() {
     setSaving(true);
     try {
-      const res = await fetch("/api/services", {
+      const res = await fetch("/api/services/", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ services }),
       });
       if (res.ok) {
+        const d = await res.json();
+        if (Array.isArray(d.services)) {
+          setServices(d.services);
+        }
         showToast("Прайс-лист сохранён и опубликован на сайте");
+      } else {
+        await handleApiError(res, "Не удалось сохранить прайс-лист");
       }
+    } catch {
+      showToast("Сетевая ошибка при сохранении прайс-листа", "error");
     } finally {
       setSaving(false);
     }
@@ -190,32 +236,44 @@ export function AdminDashboard({
 
   async function handleDeleteService(id: string) {
     if (!confirm("Удалить эту услугу из прайса?")) return;
-    const res = await fetch(`/api/services?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      const d = await res.json();
-      setServices(d.services);
-      showToast("Услуга удалена");
+    try {
+      const res = await fetch(`/api/services/?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setServices(d.services);
+        showToast("Услуга удалена");
+      } else {
+        await handleApiError(res, "Не удалось удалить услугу");
+      }
+    } catch {
+      showToast("Сетевая ошибка при удалении услуги", "error");
     }
   }
 
   async function handleUpdateLeadStatus(id: string, status: LeadStatus) {
-    const res = await fetch("/api/leads", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    if (res.ok) {
-      const d = await res.json();
-      setLeads(d.leads);
+    try {
+      const res = await fetch("/api/leads/", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setLeads(d.leads);
+      } else {
+        await handleApiError(res, "Не удалось обновить статус заявки");
+      }
+    } catch {
+      showToast("Сетевая ошибка при обновлении статуса", "error");
     }
   }
 
   async function handleRetryTelegram(id: string) {
     setRetryingLeadId(id);
     try {
-      const res = await fetch("/api/leads", {
+      const res = await fetch("/api/leads/", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, action: "retry_telegram" }),
@@ -226,9 +284,14 @@ export function AdminDashboard({
         showToast(
           d.telegramSent
             ? "Уведомление успешно отправлено в Telegram"
-            : `Не удалось отправить в Telegram: ${d.telegramError || "проверьте токен"}`
+            : `Не удалось отправить в Telegram: ${d.telegramError || "проверьте токен"}`,
+          d.telegramSent ? "success" : "error"
         );
+      } else {
+        await handleApiError(res, "Не удалось повторить отправку в Telegram");
       }
+    } catch {
+      showToast("Сетевая ошибка при повторной отправке в Telegram", "error");
     } finally {
       setRetryingLeadId(null);
     }
@@ -236,12 +299,19 @@ export function AdminDashboard({
 
   async function handleDeleteLead(id: string) {
     if (!confirm("Удалить заявку?")) return;
-    const res = await fetch(`/api/leads?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      const d = await res.json();
-      setLeads(d.leads);
+    try {
+      const res = await fetch(`/api/leads/?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setLeads(d.leads);
+        showToast("Заявка удалена");
+      } else {
+        await handleApiError(res, "Не удалось удалить заявку");
+      }
+    } catch {
+      showToast("Сетевая ошибка при удалении заявки", "error");
     }
   }
 
@@ -250,14 +320,22 @@ export function AdminDashboard({
     if (!settings) return;
     setSaving(true);
     try {
-      const res = await fetch("/api/settings", {
+      const res = await fetch("/api/settings/", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
       });
       if (res.ok) {
+        const d = await res.json();
+        if (d.settings) {
+          setSettings(d.settings);
+        }
         showToast("Настройки сайта и Telegram сохранены");
+      } else {
+        await handleApiError(res, "Не удалось сохранить настройки");
       }
+    } catch {
+      showToast("Сетевая ошибка при сохранении настроек", "error");
     } finally {
       setSaving(false);
     }
@@ -268,7 +346,7 @@ export function AdminDashboard({
     setTestingTelegram(true);
     setTelegramTestResult(null);
     try {
-      const res = await fetch("/api/admin/telegram-test", {
+      const res = await fetch("/api/admin/telegram-test/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -276,7 +354,12 @@ export function AdminDashboard({
           telegramChatId: settings.telegramChatId,
         }),
       });
-      const data = await res.json();
+      if (res.status === 401) {
+        setAuthenticated(false);
+        setLoginError("Сессия истекла — войдите снова");
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setTelegramTestResult({
           ok: true,
@@ -411,14 +494,41 @@ export function AdminDashboard({
         </button>
       </div>
 
+      {isServerless && (
+        <div
+          role="note"
+          className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span>
+            Сервер работает в serverless-режиме (Vercel): изменения сохраняются во
+            временное хранилище <code className="font-mono">/tmp</code> и сбрасываются
+            при холодном старте или редеплое. Для постоянного хранения на продакшене
+            подключите внешнюю БД или деплой на VPS.
+          </span>
+        </div>
+      )}
+
       {toast && (
         <div
-          role="status"
+          role={toast.type === "error" ? "alert" : "status"}
           aria-live="polite"
-          className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+          className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+            toast.type === "error"
+              ? "border-red-200 bg-red-50 text-red-900"
+              : "border-emerald-200 bg-emerald-50 text-emerald-900"
+          }`}
         >
-          <Check className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-          {toast}
+          {toast.type === "error" ? (
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          ) : (
+            <Check className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          )}
+          {toast.message}
         </div>
       )}
 
@@ -509,6 +619,8 @@ export function AdminDashboard({
               </select>
               <input
                 type="number"
+                step="any"
+                min="0"
                 aria-label="Минимальная цена в BYN"
                 value={newPrice}
                 onChange={(e) => setNewPrice(e.target.value)}
@@ -631,6 +743,8 @@ export function AdminDashboard({
                     <span className="text-xs text-[#666D7A]">от</span>
                     <input
                       type="number"
+                      step="any"
+                      min="0"
                       aria-label={`Цена для ${srv.name}`}
                       value={srv.priceFrom ?? ""}
                       placeholder="дог."
@@ -708,109 +822,117 @@ export function AdminDashboard({
               </div>
             ) : (
               <div className="divide-y divide-[#ECEAE4]">
-                {leads.map((lead) => (
-                  <div
-                    key={lead.id}
-                    className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <a
-                          href={`tel:${lead.phone}`}
-                          className="font-display text-base font-semibold text-[#171A1F] hover:text-[#C24614] tabular-nums"
-                        >
-                          {lead.phone}
-                        </a>
-                        {lead.name && (
-                          <span className="text-sm font-medium text-[#525965]">
-                            · {lead.name}
+                {leads.map((lead) => {
+                  const statusMeta =
+                    LEAD_STATUS_LABELS[lead.status] ?? LEAD_STATUS_LABELS.new;
+                  const safeStatusValue: LeadStatus =
+                    lead.status in LEAD_STATUS_LABELS ? lead.status : "new";
+                  return (
+                    <div
+                      key={lead.id}
+                      className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={`tel:${lead.phone}`}
+                            className="font-display text-base font-semibold text-[#171A1F] hover:text-[#C24614] tabular-nums"
+                          >
+                            {lead.phone}
+                          </a>
+                          {lead.name && (
+                            <span className="text-sm font-medium text-[#525965]">
+                              · {lead.name}
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.color}`}
+                          >
+                            {statusMeta.label}
                           </span>
-                        )}
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                            LEAD_STATUS_LABELS[lead.status].color
-                          }`}
-                        >
-                          {LEAD_STATUS_LABELS[lead.status].label}
-                        </span>
-                        {lead.telegramSent ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
-                            <Send className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" /> TG
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
-                            TG не отправлено
-                          </span>
-                        )}
-                        {lead.hasPhoto && (
-                          <span className="inline-flex items-center rounded-full bg-[#F1EFE9] px-2 py-0.5 text-xs font-medium text-[#171A1F]">
-                            Фото
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-[#525965]">
-                        {lead.service && <strong className="font-medium text-[#171A1F]">{lead.service}</strong>}
-                        {lead.district && ` · Район: ${lead.district}`}
-                        {` · Страница: ${lead.sourcePage}`}
-                      </p>
-                      {lead.message && (
-                        <p className="text-xs text-[#171A1F]">«{lead.message}»</p>
-                      )}
-                      {!lead.telegramSent && lead.telegramError && (
-                        <p className="text-xs text-red-700">
-                          Ошибка Telegram: {lead.telegramError}
+                          {lead.telegramSent ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
+                              <Send className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" /> TG
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                              TG не отправлено
+                            </span>
+                          )}
+                          {lead.hasPhoto && (
+                            <span className="inline-flex items-center rounded-full bg-[#F1EFE9] px-2 py-0.5 text-xs font-medium text-[#171A1F]">
+                              Фото
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#525965]">
+                          {lead.service && <strong className="font-medium text-[#171A1F]">{lead.service}</strong>}
+                          {lead.district && ` · Район: ${lead.district}`}
+                          {` · Страница: ${lead.sourcePage}`}
                         </p>
-                      )}
-                      <p className="text-xs text-[#666D7A] tabular-nums">
-                        {dateFormatter.format(new Date(lead.createdAt))}
-                      </p>
-                    </div>
+                        {lead.message && (
+                          <p className="text-xs text-[#171A1F]">«{lead.message}»</p>
+                        )}
+                        {!lead.telegramSent && lead.telegramError && (
+                          <p className="text-xs text-red-700">
+                            Ошибка Telegram: {lead.telegramError}
+                          </p>
+                        )}
+                        <time
+                          dateTime={lead.createdAt}
+                          suppressHydrationWarning
+                          className="block text-xs text-[#666D7A] tabular-nums"
+                        >
+                          {dateFormatter.format(new Date(lead.createdAt))}
+                        </time>
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!lead.telegramSent && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!lead.telegramSent && (
+                          <button
+                            type="button"
+                            disabled={retryingLeadId === lead.id}
+                            onClick={() => handleRetryTelegram(lead.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E1D9] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#171A1F] transition-colors hover:border-[#C24614] hover:text-[#C24614] disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-3.5 w-3.5 ${
+                                retryingLeadId === lead.id ? "animate-spin" : ""
+                              }`}
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
+                            Повторить в TG
+                          </button>
+                        )}
+                        <select
+                          aria-label={`Статус заявки ${lead.phone}`}
+                          value={safeStatusValue}
+                          onChange={(e) =>
+                            handleUpdateLeadStatus(
+                              lead.id,
+                              e.target.value as LeadStatus
+                            )
+                          }
+                          className="rounded-lg border border-[#E4E1D9] bg-white px-3 py-1.5 text-xs font-medium"
+                        >
+                          <option value="new">Новая</option>
+                          <option value="in_progress">В работе</option>
+                          <option value="completed">Выполнена</option>
+                          <option value="cancelled">Отменена</option>
+                        </select>
                         <button
                           type="button"
-                          disabled={retryingLeadId === lead.id}
-                          onClick={() => handleRetryTelegram(lead.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E1D9] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#171A1F] transition-colors hover:border-[#C24614] hover:text-[#C24614] disabled:opacity-50"
+                          onClick={() => handleDeleteLead(lead.id)}
+                          aria-label={`Удалить заявку ${lead.phone}`}
+                          className="rounded-lg p-1.5 text-[#666D7A] transition-colors hover:bg-red-50 hover:text-red-700"
                         >
-                          <RefreshCw
-                            className={`h-3.5 w-3.5 ${
-                              retryingLeadId === lead.id ? "animate-spin" : ""
-                            }`}
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                          Повторить в TG
+                          <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                         </button>
-                      )}
-                      <select
-                        aria-label={`Статус заявки ${lead.phone}`}
-                        value={lead.status}
-                        onChange={(e) =>
-                          handleUpdateLeadStatus(
-                            lead.id,
-                            e.target.value as LeadStatus
-                          )
-                        }
-                        className="rounded-lg border border-[#E4E1D9] bg-white px-3 py-1.5 text-xs font-medium"
-                      >
-                        <option value="new">Новая</option>
-                        <option value="in_progress">В работе</option>
-                        <option value="completed">Выполнена</option>
-                        <option value="cancelled">Отменена</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLead(lead.id)}
-                        aria-label={`Удалить заявку ${lead.phone}`}
-                        className="rounded-lg p-1.5 text-[#666D7A] transition-colors hover:bg-red-50 hover:text-red-700"
-                      >
-                        <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-                      </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -897,13 +1019,13 @@ export function AdminDashboard({
               </label>
               <input
                 id="set-tg-link"
-                type="url"
+                type="text"
                 spellCheck={false}
                 value={settings.telegramContactUrl || ""}
                 onChange={(e) =>
                   setSettings({ ...settings, telegramContactUrl: e.target.value })
                 }
-                placeholder="https://t.me/+375290000000"
+                placeholder="https://t.me/+375290000000 или /demo/"
                 className="w-full rounded-lg border border-[#D8D4CA] px-3 py-2 text-sm"
               />
             </div>
@@ -913,13 +1035,13 @@ export function AdminDashboard({
               </label>
               <input
                 id="set-viber-link"
-                type="url"
+                type="text"
                 spellCheck={false}
                 value={settings.viberContactUrl || ""}
                 onChange={(e) =>
                   setSettings({ ...settings, viberContactUrl: e.target.value })
                 }
-                placeholder="viber://chat?number=%2B375290000000"
+                placeholder="viber://chat?number=%2B375290000000 или /demo/"
                 className="w-full rounded-lg border border-[#D8D4CA] px-3 py-2 text-sm"
               />
             </div>

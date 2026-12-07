@@ -167,8 +167,8 @@ export function Footer({ settings, servicePages }: FooterProps) {
             >
               {settings.consumerEmail}
             </a>
-            . Управление торговли и услуг Витебского городского исполнительного
-            комитета: {settings.legalEntity.regulatorPhone}.
+            . Телефон для обращений граждан и контроля качества:{" "}
+            {settings.legalEntity.regulatorPhone}.
           </p>
           <p className="mt-2 flex flex-col justify-between gap-2 sm:flex-row">
             <span>

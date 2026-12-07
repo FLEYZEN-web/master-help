@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -54,6 +54,20 @@ export function PriceCatalog({
 
   const [activeTab, setActiveTab] = useState<CatalogTab>(defaultTab);
   const [transitionKey, setTransitionKey] = useState(0);
+
+  useEffect(() => {
+    function syncFromHash() {
+      if (window.location.hash === "#prices-all") {
+        setQuery("");
+        setActiveTab("all");
+        setTransitionKey((k) => k + 1);
+        document.getElementById("prices")?.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+    syncFromHash();
+    window.addEventListener("hashchange", syncFromHash);
+    return () => window.removeEventListener("hashchange", syncFromHash);
+  }, []);
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [singleOrderService, setSingleOrderService] = useState<string>("");

@@ -66,6 +66,7 @@ export interface LeadRecord {
   telegramSent: boolean;
   telegramError?: string;
   hasPhoto?: boolean;
+  photoFilename?: string;
 }
 
 export interface SeoServicePage {
