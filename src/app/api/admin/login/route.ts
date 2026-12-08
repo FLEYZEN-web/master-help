@@ -20,9 +20,20 @@ function getClientIp(request: Request): string {
 
 function isLoginRateLimited(ip: string): boolean {
   const now = Date.now();
+  if (failedAttemptsByIp.size > 1000) {
+    for (const [key, list] of failedAttemptsByIp) {
+      const fresh = list.filter((t) => now - t < LOGIN_WINDOW_MS);
+      if (fresh.length === 0) failedAttemptsByIp.delete(key);
+      else failedAttemptsByIp.set(key, fresh);
+    }
+  }
   const recent = (failedAttemptsByIp.get(ip) || []).filter(
     (t) => now - t < LOGIN_WINDOW_MS
   );
+  if (recent.length === 0) {
+    failedAttemptsByIp.delete(ip);
+    return false;
+  }
   failedAttemptsByIp.set(ip, recent);
   return recent.length >= MAX_FAILED_ATTEMPTS;
 }

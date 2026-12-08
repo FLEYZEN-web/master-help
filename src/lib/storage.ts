@@ -122,8 +122,13 @@ async function writeJsonAtomic<T>(filename: string, data: T): Promise<void> {
       }
     }
 
-    await fs.writeFile(tmpPath, serialized, "utf-8");
-    await fs.rename(tmpPath, targetPath);
+    try {
+      await fs.writeFile(tmpPath, serialized, "utf-8");
+      await fs.rename(tmpPath, targetPath);
+    } catch (writeErr) {
+      await fs.unlink(tmpPath).catch(() => {});
+      throw writeErr;
+    }
   } catch (err) {
     const code = getErrorCode(err);
     // Graceful fallback on strictly read-only serverless containers

@@ -136,5 +136,74 @@ export function validateSettingsPatch(
     return { ok: false, error: "Укажите корректный режим работы" };
   }
 
-  return { ok: true, value: obj as Partial<SiteSettings> };
+  if (obj.legalEntity !== undefined) {
+    if (!obj.legalEntity || typeof obj.legalEntity !== "object" || Array.isArray(obj.legalEntity)) {
+      return { ok: false, error: "Некорректные реквизиты компании" };
+    }
+    const le = obj.legalEntity as Record<string, unknown>;
+    const leKeys = [
+      "name",
+      "unp",
+      "registration",
+      "address",
+      "iban",
+      "bank",
+      "bic",
+      "regulatorPhone",
+      "hiringPhone",
+      "hiringHours",
+    ] as const;
+    const cleanLe: Partial<SiteSettings["legalEntity"]> = {};
+    for (const k of leKeys) {
+      if (le[k] !== undefined) {
+        if (typeof le[k] !== "string" || (le[k] as string).length > 300) {
+          return { ok: false, error: `Некорректное поле реквизитов: ${k}` };
+        }
+        cleanLe[k] = (le[k] as string).trim();
+      }
+    }
+    obj.legalEntity = cleanLe;
+  }
+
+  const stringKeys = [
+    "brandName",
+    "domain",
+    "tagline",
+    "phonePrimary",
+    "phonePrimaryRaw",
+    "phoneSecondary",
+    "phoneSecondaryRaw",
+    "email",
+    "consumerEmail",
+    "workHours",
+    "region",
+    "urgentArrivalMinutes",
+    "telegramBotToken",
+    "telegramChatId",
+    "telegramContactUrl",
+    "viberContactUrl",
+    "eripServiceCode",
+    "eripAccountNumber",
+  ] as const;
+
+  const cleanPatch: Partial<SiteSettings> = {};
+  for (const key of stringKeys) {
+    if (obj[key] !== undefined) {
+      if (typeof obj[key] !== "string") {
+        return { ok: false, error: `Некорректное значение поля ${key}` };
+      }
+      (cleanPatch as Record<string, unknown>)[key] = (obj[key] as string).trim();
+    }
+  }
+  if (obj.minPriceByn !== undefined) {
+    if (typeof obj.minPriceByn !== "number" || !Number.isFinite(obj.minPriceByn) || obj.minPriceByn < 0) {
+      return { ok: false, error: "Минимальная цена должна быть неотрицательным числом" };
+    }
+    cleanPatch.minPriceByn = obj.minPriceByn;
+  }
+  if (obj.legalEntity !== undefined) {
+    cleanPatch.legalEntity = obj.legalEntity as SiteSettings["legalEntity"];
+  }
+
+  return { ok: true, value: cleanPatch };
 }

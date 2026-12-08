@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { getServices, mutateServices, saveServices } from "@/lib/storage";
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
     }
 
     const newItem: ServiceItem = {
-      id: `srv-${Date.now()}`,
+      id: `srv-${crypto.randomUUID()}`,
       category: checked.value.category!,
       name: checked.value.name!,
       priceFrom: checked.value.priceFrom ?? null,

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import {
@@ -20,6 +21,13 @@ const ipHits = new Map<string, number[]>();
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
+  if (ipHits.size > 1000) {
+    for (const [key, list] of ipHits) {
+      const fresh = list.filter((t) => now - t < RATE_WINDOW_MS);
+      if (fresh.length === 0) ipHits.delete(key);
+      else ipHits.set(key, fresh);
+    }
+  }
   const timestamps = (ipHits.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
   if (timestamps.length >= RATE_MAX_REQUESTS) {
     ipHits.set(ip, timestamps);
@@ -252,7 +260,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const leadId = `lead-${Date.now()}`;
+    const leadId = `lead-${crypto.randomUUID()}`;
     let photoFilename: string | undefined;
     let photoPayload: { blob: Blob; filename: string } | undefined;
 
@@ -377,11 +385,17 @@ export async function PATCH(request: Request) {
     }
 
     const nextStatus = body.status;
+    let found = false;
     const updated = await mutateLeads((current) =>
-      current.map((lead) =>
-        lead.id === leadId ? { ...lead, status: nextStatus } : lead
-      )
+      current.map((lead) => {
+        if (lead.id !== leadId) return lead;
+        found = true;
+        return { ...lead, status: nextStatus };
+      })
     );
+    if (!found) {
+      return NextResponse.json({ error: "Заявка не найдена" }, { status: 404 });
+    }
     return NextResponse.json({ leads: updated });
   } catch {
     return NextResponse.json({ error: "Ошибка обновления заявки" }, { status: 500 });
